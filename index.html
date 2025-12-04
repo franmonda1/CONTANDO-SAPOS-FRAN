@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Contando Sapos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Comic+Neue:wght@700&display=swap');
+
+        body {
+            font-family: 'Comic Neue', cursive;
+            overflow: hidden; /* Evita scroll */
+            touch-action: none; /* Evita gestos del navegador al dibujar */
+            background-color: #f3f4f6;
+            user-select: none; /* Evita seleccionar texto al tocar */
+        }
+
+        /* Área de la Pizarra Verde */
+        #pizarra-container {
+            background-color: #86efac; /* Verde claro (Tailwind green-300) */
+            background-image: radial-gradient(#4ade80 1px, transparent 1px);
+            background-size: 20px 20px;
+            position: relative;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.1);
+            cursor: crosshair;
+        }
+
+        /* El Tablero Blanco dentro de la pizarra */
+        #tablero-blanco {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 350px; 
+            height: 250px; 
+            background-color: white;
+            border: 8px solid #d1d5db; /* Borde gris estilo marco */
+            border-radius: 8px;
+            box-shadow: 4px 4px 10px rgba(0,0,0,0.2);
+            z-index: 5; /* Detrás del canvas, delante del fondo */
+        }
+        
+        @media (max-width: 768px) {
+            #tablero-blanco {
+                width: 220px; 
+                height: 150px; 
+                bottom: 10px;
+                right: 10px;
+                border-width: 4px;
+            }
+        }
+
+        /* Contenedor de los Sapos */
+        #zona-sapos {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10; /* Detrás del canvas */
+            pointer-events: none; /* Los clicks pasan a través hacia el canvas */
+            overflow: hidden;
+        }
+
+        .sapo {
+            position: absolute;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); /* Efecto rebote suave al aparecer */
+            filter: drop-shadow(2px 2px 2px rgba(0,0,0,0.2));
+            /* Centrado del origen para rotaciones */
+            transform-origin: center center;
+        }
+
+        /* Canvas de dibujo */
+        #lienzo-dibujo {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 20; /* Capa superior para dibujar */
+            touch-action: none;
+        }
+
+        /* Botones personalizados */
+        .btn-tool {
+            transition: transform 0.1s;
+        }
+        .btn-tool:active {
+            transform: scale(0.95);
+        }
+        .btn-tool.active {
+            ring-width: 4px;
+            border-color: #fbbf24;
+        }
+
+        /* Input número y range */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+
+        /* Slider personalizado para la goma */
+        input[type=range] {
+            -webkit-appearance: none; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #4b5563;
+            margin-top: -6px; 
+            box-shadow: 1px 1px 1px #000000, 0px 0px 1px #0d0d0d; 
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #9ca3af;
+            border-radius: 1.3px;
+        }
+        
+        .grosor-button {
+            transition: all 0.1s;
+        }
+        .grosor-button.active {
+            background-color: #3b82f6;
+            color: white;
+            box-shadow: 0 0 0 3px #3b82f6;
+        }
+        
+        /* Estilo del botón de Pantalla Completa */
+        #btn-fullscreen {
+            background-color: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.4);
+            transition: background-color 0.1s;
+        }
+        #btn-fullscreen:hover {
+            background-color: rgba(255, 255, 255, 0.4);
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen" id="app-body">
+
+    <!-- PANEL SUPERIOR: CONFIGURACIÓN -->
+    <header class="bg-blue-600 text-white p-2 flex flex-wrap items-center justify-center gap-2 md:gap-4 shadow-md z-30 shrink-0 min-h-[4rem]">
+        
+        <!-- Botón de Pantalla Completa (ICONO) -->
+        <button onclick="toggleFullscreen()" id="btn-fullscreen" 
+                class="btn-tool p-2 rounded-full border-2 text-white hover:text-yellow-300">
+            <svg id="fullscreen-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <!-- Icono de Expandir (Predeterminado) -->
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5v4m0 0h-4m4 0l-5-5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5 5" />
+            </svg>
+        </button>
+        
+        <div class="flex items-center gap-2">
+            <span class="text-sm md:text-lg font-bold">Modo:</span>
+            <select id="selector-dificultad" class="text-black rounded px-2 py-1 font-bold text-sm md:text-base border-2 border-blue-300 focus:border-yellow-400 focus:outline-none">
+                <option value="dificil">Difícil (Azar)</option>
+                <option value="facil">Fácil (Ordenado)</option>
+            </select>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <label class="text-sm md:text-lg font-bold">Cant:</label>
+            <input id="input-numero" type="number" min="1" max="99" placeholder="?" 
+                   class="text-black text-center text-lg font-bold w-16 h-9 rounded-lg border-2 border-blue-300 focus:outline-none focus:border-yellow-400 shadow-inner">
+        </div>
+        
+        <button onclick="generarSapos()" 
+                class="btn-tool bg-green-500 hover:bg-green-400 text-white font-bold py-1 px-4 md:py-2 md:px-6 rounded-lg shadow-lg border-b-4 border-green-700 active:border-green-500 active:translate-y-1 text-sm md:text-base">
+            GENERAR
+        </button>
+
+        <!-- Botón Mostrar Resultado Temporalmente -->
+        <button id="btn-mostrar-resultado" 
+                class="btn-tool bg-blue-500 hover:bg-blue-400 text-white font-bold py-1 px-3 md:py-2 md:px-4 rounded-lg shadow-lg border-b-4 border-blue-700 active:border-blue-500 active:translate-y-1 text-sm md:text-base flex items-center gap-1"
+                aria-label="Mostrar resultado">
+            <svg id="icon-eye" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <!-- Icono de ojo cerrado (predeterminado) -->
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-2.662m10.198-1.448a2.5 2.5 0 10-3.692-3.692L17.2 6.551a1.002 1.002 0 00-.023.023l-3.304 3.304zM16.5 12a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>
+            </svg>
+            <span class="hidden md:inline">Resultado</span>
+        </button>
+
+        <button onclick="limpiarTablero(true)" 
+                class="btn-tool bg-yellow-500 hover:bg-yellow-400 text-white font-bold py-1 px-3 md:py-2 md:px-4 rounded-lg shadow-lg border-b-4 border-yellow-700 active:border-yellow-500 active:translate-y-1 text-sm md:text-base">
+            REINICIAR
+        </button>
+    </header>
+
+    <!-- ÁREA CENTRAL: PIZARRA -->
+    <main id="pizarra-container" class="flex-grow w-full overflow-hidden relative">
+        <!-- Contenedor donde aparecen los sapos -->
+        <div id="zona-sapos"></div>
+
+        <!-- El tablero blanco para escribir resultados -->
+        <div id="tablero-blanco" class="flex items-center justify-center pointer-events-none">
+            <!-- pointer-events-none en el div permite dibujar sobre él si está en capa inferior, 
+                 pero el canvas está encima de todo, así que dibujamos en el canvas sobre esta posición visual -->
+            <span class="text-gray-300 text-xs md:text-sm absolute top-2 left-2 select-none">Resultado</span>
+        </div>
+
+        <!-- Canvas transparente para dibujar encima de todo -->
+        <canvas id="lienzo-dibujo"></canvas>
+    </main>
+
+    <!-- PANEL INFERIOR: HERRAMIENTAS DE DIBUJO -->
+    <footer class="bg-gray-800 p-2 flex items-center justify-center gap-2 md:gap-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] z-30 h-24 shrink-0 overflow-x-auto">
+        
+        <!-- Selector de Colores -->
+        <div class="flex bg-gray-700 p-2 rounded-xl gap-2 shadow-inner shrink-0">
+            <button onclick="cambiarColor('#ef4444')" id="btn-color-red" class="btn-tool w-8 h-8 md:w-10 md:h-10 rounded-full bg-red-500 border-2 border-white shadow-md focus:outline-none hover:scale-110" aria-label="Rojo"></button>
+            <button onclick="cambiarColor('#3b82f6')" id="btn-color-blue" class="btn-tool w-8 h-8 md:w-10 md:h-10 rounded-full bg-blue-500 border-2 border-white shadow-md focus:outline-none hover:scale-110" aria-label="Azul"></button>
+            <button onclick="cambiarColor('#000000')" id="btn-color-black" class="btn-tool w-8 h-8 md:w-10 md:h-10 rounded-full bg-black border-2 border-white shadow-md focus:outline-none hover:scale-110" aria-label="Negro"></button>
+            <button onclick="cambiarColor('#ffffff')" id="btn-color-white" class="btn-tool w-8 h-8 md:w-10 md:h-10 rounded-full bg-white border-2 border-gray-300 shadow-md focus:outline-none hover:scale-110" aria-label="Blanco"></button>
+        </div>
+
+        <div class="w-px h-10 bg-gray-600 mx-1"></div>
+
+        <!-- Selector de Grosor del Trazo -->
+        <div class="flex flex-col items-center bg-gray-700 p-2 rounded-xl shadow-inner shrink-0">
+            <span class="text-xs font-bold text-white mb-1">Grosor</span>
+            <div class="flex gap-2">
+                <button onclick="cambiarGrosor(2, this)" class="grosor-button text-xs font-bold px-2 py-1 rounded-full bg-gray-500 text-white" data-size="pequeño">P</button>
+                <button onclick="cambiarGrosor(5, this)" class="grosor-button text-xs font-bold px-2 py-1 rounded-full bg-gray-500 text-white active" data-size="mediano">M</button>
+                <button onclick="cambiarGrosor(8, this)" class="grosor-button text-xs font-bold px-2 py-1 rounded-full bg-gray-500 text-white" data-size="grande">G</button>
+            </div>
+        </div>
+
+        <div class="w-px h-10 bg-gray-600 mx-1"></div>
+
+
+        <!-- Herramientas de Borrado -->
+        <div class="flex flex-col items-center bg-gray-200 rounded-lg p-1 border-b-4 border-gray-400">
+            <button onclick="activarGoma()" id="btn-goma"
+                    class="btn-tool w-full text-gray-800 flex items-center justify-center gap-1 mb-1">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span class="text-xs font-bold">Goma</span>
+            </button>
+            <!-- Slider Tamaño Goma -->
+            <input type="range" id="slider-goma" min="10" max="80" value="30" class="w-20" title="Tamaño de goma">
+        </div>
+
+        <button onclick="borrarDibujos()" 
+                class="btn-tool bg-red-600 hover:bg-red-500 text-white p-2 rounded-lg border-b-4 border-red-800 active:border-red-600 flex flex-col items-center justify-center w-16 md:w-20 shrink-0 ml-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span class="text-[10px] font-bold leading-tight text-center mt-1">Borrar<br>Dibujo</span>
+        </button>
+
+    </footer>
+
+    <!-- LOGICA JAVASCRIPT -->
+    <script>
+        // --- VARIABLES GLOBALES ---
+        const appBody = document.getElementById('app-body');
+        const canvas = document.getElementById('lienzo-dibujo');
+        const ctx = canvas.getContext('2d');
+        const zonaSapos = document.getElementById('zona-sapos');
+        const tableroBlanco = document.getElementById('tablero-blanco');
+        const inputNumero = document.getElementById('input-numero');
+        const selectorDificultad = document.getElementById('selector-dificultad');
+        const sliderGoma = document.getElementById('slider-goma');
+        const btnGomaContainer = document.getElementById('btn-goma').parentElement;
+        const btnMostrarResultado = document.getElementById('btn-mostrar-resultado');
+        const iconEye = document.getElementById('icon-eye');
+        const fullscreenIcon = document.getElementById('fullscreen-icon');
+        
+        // Estado del dibujo
+        let dibujando = false;
+        let colorActual = '#000000';
+        let modoGoma = false;
+        let grosorLapiz = 5; // Valor predeterminado (Mediano)
+        let grosorGoma = 30;
+
+        // Estado del juego
+        let saposGenerados = 0; // Almacena el último número generado
+
+        // SVG del Sapo
+        const svgSapo = `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+            <g>
+                <!-- Patas traseras -->
+                <ellipse cx="20" cy="75" rx="15" ry="10" fill="#22543d" />
+                <ellipse cx="80" cy="75" rx="15" ry="10" fill="#22543d" />
+                <!-- Cuerpo -->
+                <ellipse cx="50" cy="60" rx="40" ry="30" fill="#48bb78" stroke="#2f855a" stroke-width="2"/>
+                <!-- Cabeza/Ojos -->
+                <circle cx="35" cy="40" r="10" fill="#48bb78" stroke="#2f855a" stroke-width="1"/>
+                <circle cx="65" cy="40" r="10" fill="#48bb78" stroke="#2f855a" stroke-width="1"/>
+                <circle cx="35" cy="40" r="4" fill="white"/>
+                <circle cx="65" cy="40" r="4" fill="white"/>
+                <circle cx="35" cy="40" r="2" fill="black"/>
+                <circle cx="65" cy="40" r="2" fill="black"/>
+                <!-- Boca -->
+                <path d="M 40 70 Q 50 75 60 70" stroke="#1c4532" stroke-width="2" fill="none"/>
+                <!-- Manchas -->
+                <circle cx="50" cy="55" r="3" fill="#2f855a" opacity="0.5"/>
+                <circle cx="30" cy="65" r="2" fill="#2f855a" opacity="0.5"/>
+                <circle cx="70" cy="65" r="2" fill="#2f855a" opacity="0.5"/>
+            </g>
+        </svg>`;
+
+        // --- MANEJO DE PANTALLA COMPLETA ---
+
+        /**
+         * Alterna el modo de pantalla completa para el cuerpo de la aplicación.
+         */
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                // Entrar en pantalla completa
+                if (appBody.requestFullscreen) {
+                    appBody.requestFullscreen().catch(err => {
+                        console.error(`Error al intentar la pantalla completa: ${err.message}`);
+                    });
+                }
+            } else {
+                // Salir de pantalla completa
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+        
+        /**
+         * Actualiza el icono del botón de pantalla completa.
+         */
+        function updateFullscreenIcon() {
+            if (document.fullscreenElement) {
+                // Icono de Minimizar
+                fullscreenIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>';
+            } else {
+                // Icono de Expandir
+                fullscreenIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5v4m0 0h-4m4 0l-5-5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5 5" />';
+            }
+            // Asegurar que el canvas se reajuste al cambiar el tamaño de la ventana (o al entrar/salir de fullscreen)
+            ajustarCanvas();
+        }
+
+        // Listener para detectar cambios en el estado de pantalla completa
+        document.addEventListener('fullscreenchange', updateFullscreenIcon);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenIcon); // Para navegadores basados en WebKit
+        document.addEventListener('mozfullscreenchange', updateFullscreenIcon); // Para navegadores basados en Mozilla
+        document.addEventListener('msfullscreenchange', updateFullscreenIcon); // Para IE/Edge
+
+
+        // --- INICIALIZACIÓN ---
+        window.addEventListener('resize', ajustarCanvas);
+        window.addEventListener('load', () => {
+            ajustarCanvas();
+            // Inicializar color y activar el botón de grosor mediano por defecto
+            cambiarColor('#000000');
+            const btnMediano = document.querySelector('.grosor-button[data-size="mediano"]');
+            if (btnMediano) cambiarGrosor(5, btnMediano); 
+            
+            // Inicializar valor de goma
+            grosorGoma = sliderGoma.value;
+            
+            // Inicializar eventos de mostrar resultado
+            if (btnMostrarResultado) {
+                // Eventos de ratón
+                btnMostrarResultado.addEventListener('mousedown', revelarResultado);
+                btnMostrarResultado.addEventListener('mouseup', ocultarResultado);
+                btnMostrarResultado.addEventListener('mouseleave', ocultarResultado); // Ocultar si el ratón se sale mientras está presionado
+
+                // Eventos táctiles
+                btnMostrarResultado.addEventListener('touchstart', revelarResultado, { passive: true });
+                btnMostrarResultado.addEventListener('touchend', ocultarResultado);
+                btnMostrarResultado.addEventListener('touchcancel', ocultarResultado);
+            }
+        });
+
+        // Listener para cambio tamaño goma
+        sliderGoma.addEventListener('input', (e) => {
+            grosorGoma = e.target.value;
+            activarGoma(); // Si muevo el slider, activo goma automáticamente
+        });
+
+        function ajustarCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+        }
+
+        // --- LÓGICA DE DIBUJO ---
+        
+        function obtenerCoordenadas(e) {
+            const rect = canvas.getBoundingClientRect();
+            let clientX, clientY;
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            } else {
+                clientX = e.clientX;
+                clientY = e.clientY;
+            }
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        function iniciarDibujo(e) {
+            if (e.target !== canvas) return; // Evitar dibujar si toco controles
+            e.preventDefault(); 
+            dibujando = true;
+            const coords = obtenerCoordenadas(e);
+            ctx.beginPath();
+            ctx.moveTo(coords.x, coords.y);
+            
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            if (modoGoma) {
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.lineWidth = grosorGoma;
+            } else {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.strokeStyle = colorActual;
+                ctx.lineWidth = grosorLapiz;
+            }
+        }
+
+        function dibujar(e) {
+            if (!dibujando) return;
+            e.preventDefault();
+            const coords = obtenerCoordenadas(e);
+            ctx.lineTo(coords.x, coords.y);
+            ctx.stroke();
+        }
+
+        function terminarDibujo(e) {
+            dibujando = false;
+        }
+
+        canvas.addEventListener('mousedown', iniciarDibujo);
+        canvas.addEventListener('mousemove', dibujar);
+        canvas.addEventListener('mouseup', terminarDibujo);
+        canvas.addEventListener('mouseout', terminarDibujo);
+        canvas.addEventListener('touchstart', iniciarDibujo, { passive: false });
+        canvas.addEventListener('touchmove', dibujar, { passive: false });
+        canvas.addEventListener('touchend', terminarDibujo);
+
+        // --- HERRAMIENTAS ---
+
+        function cambiarColor(color) {
+            modoGoma = false;
+            colorActual = color;
+            btnGomaContainer.classList.remove('ring-2', 'ring-blue-500', 'bg-blue-100');
+            btnGomaContainer.classList.add('bg-gray-200');
+        }
+
+        function cambiarGrosor(grosor, boton) {
+            grosorLapiz = grosor;
+            modoGoma = false; // Al cambiar el grosor, volvemos a modo lápiz
+            
+            // Remover 'active' de todos los botones de grosor
+            document.querySelectorAll('.grosor-button').forEach(btn => {
+                btn.classList.remove('active');
+            });
+
+            // Añadir 'active' al botón seleccionado
+            boton.classList.add('active');
+            
+            // Desactivar el botón de la goma visualmente
+            btnGomaContainer.classList.remove('ring-2', 'ring-blue-500', 'bg-blue-100');
+            btnGomaContainer.classList.add('bg-gray-200');
+        }
+
+        function activarGoma() {
+            modoGoma = true;
+            // Desactivar botones de grosor
+            document.querySelectorAll('.grosor-button').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            // Activar botón de goma
+            btnGomaContainer.classList.remove('bg-gray-200');
+            btnGomaContainer.classList.add('bg-blue-100', 'ring-2', 'ring-blue-500');
+        }
+
+        function borrarDibujos() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function limpiarTablero(borrarTodo = false) {
+            if (borrarTodo) {
+                inputNumero.value = "";
+                saposGenerados = 0; // Resetear el contador
+                ocultarResultado(); // Asegurar que el input esté vacío y el icono cerrado
+                zonaSapos.innerHTML = '';
+            }
+            borrarDibujos();
+        }
+
+        // --- LÓGICA DE MOSTRAR RESULTADO ---
+
+        function revelarResultado() {
+            if (saposGenerados > 0) {
+                inputNumero.value = saposGenerados;
+                // Icono de ojo abierto
+                iconEye.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>';
+            }
+        }
+
+        function ocultarResultado() {
+            inputNumero.value = ""; // Ocultar el número
+            // Icono de ojo cerrado
+            iconEye.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-2.662m10.198-1.448a2.5 2.5 0 10-3.692-3.692L17.2 6.551a1.002 1.002 0 00-.023.023l-3.304 3.304zM16.5 12a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>';
+        }
+
+
+        // --- LÓGICA DE GENERACIÓN ---
+
+        function generarSapos() {
+            let cantidad = parseInt(inputNumero.value);
+            
+            // Validación básica
+            if (isNaN(cantidad) || cantidad < 1) {
+                return;
+            }
+            if (cantidad > 99) cantidad = 99;
+
+            // Limpieza previa
+            zonaSapos.innerHTML = '';
+            borrarDibujos();
+
+            // Guardar el valor generado antes de ocultarlo
+            saposGenerados = cantidad; 
+
+            // Ocultar el número para que no vean la respuesta
+            inputNumero.value = ""; 
+
+            // Dimensiones disponibles
+            const anchoTotal = zonaSapos.clientWidth;
+            const altoTotal = zonaSapos.clientHeight;
+            
+            // Rectángulo prohibido (Tablero Blanco + Margen Seguridad)
+            const rectTablero = tableroBlanco.getBoundingClientRect();
+            const rectZona = zonaSapos.getBoundingClientRect();
+            const margenSeguridad = 10;
+
+            // Coordenadas del rectángulo prohibido RELATIVAS a zonaSapos
+            const prohibidoRect = {
+                left: rectTablero.left - rectZona.left - margenSeguridad,
+                top: rectTablero.top - rectZona.top - margenSeguridad,
+                right: (rectTablero.left - rectZona.left) + rectTablero.width + margenSeguridad,
+                bottom: (rectTablero.top - rectZona.top) + rectTablero.height + margenSeguridad
+            };
+
+            // --- CÁLCULO DEL TAMAÑO DE LOS SAPOS (USADO PARA AMBOS MODOS) ---
+            
+            const columnasBase = 10; // Objetivo: 10 columnas
+            // Usamos 10 filas como peor caso para la altura (99 sapos = 10 filas de 10)
+            const filasNecesarias = Math.ceil(cantidad / columnasBase); 
+            
+            const margenLateral = 20;
+            const margenVertical = 20;
+            const gap = 5; // Espacio entre sapos (para cálculo de tamaño)
+            
+            // 1. Tamaño máximo basado en la altura (H_total para N filas)
+            const altoUtil = altoTotal - (2 * margenVertical);
+            const gapVerticalTotal = (filasNecesarias > 1) ? (filasNecesarias - 1) * gap : 0;
+            let tamano_h = (altoUtil - gapVerticalTotal) / filasNecesarias;
+            
+            // 2. Tamaño máximo basado en el ancho completo (W_full para 10 columnas)
+            const anchoUtilTotal = anchoTotal - (2 * margenLateral);
+            let tamano_w_full = (anchoUtilTotal - ((columnasBase - 1) * gap)) / columnasBase;
+            
+            // 3. Tamaño máximo basado en el ANCHO RESTRINGIDO (W_restricted para 10 columnas)
+            const W_restricted = prohibidoRect.left - margenLateral; 
+            let tamano_w_restricted = Infinity;
+
+            if (W_restricted > (margenLateral * 0.5)) { 
+                 tamano_w_restricted = (W_restricted - ((columnasBase - 1) * gap)) / columnasBase;
+            }
+
+            // El tamaño final base debe ser el mínimo de las 3 restricciones
+            let tamano = Math.min(tamano_h, tamano_w_full, tamano_w_restricted);
+            
+            // 4. Aplicar límites estéticos y forzar enteros
+            tamano = Math.min(120, tamano); 
+            tamano = Math.max(30, tamano); 
+            tamano = Math.floor(tamano); // Tamaño base (optimista, bueno para Modo Fácil)
+
+            const modo = selectorDificultad.value;
+
+            if (modo === 'dificil') {
+                // 5. REDUCCIÓN ADICIONAL ADAPTATIVA PARA MODO DIFÍCIL: 
+                let factorReduccion = 0.85; // 15% de reducción (rango bajo/medio)
+
+                if (cantidad > 90) {
+                    // Densidad extrema (91-99)
+                    factorReduccion = 0.75; 
+                } else if (cantidad >= 70 && cantidad <= 90) {
+                    // Alta densidad (70-90) - donde 85 cae
+                    factorReduccion = 0.80; 
+                }
+                
+                tamano = Math.floor(tamano * factorReduccion); 
+                tamano = Math.max(30, tamano); // Asegurar tamaño mínimo
+                
+                generarModoDificil(cantidad, tamano, anchoTotal, altoTotal, prohibidoRect);
+            } else {
+                generarModoFacil(cantidad, tamano, anchoTotal, altoTotal, prohibidoRect);
+            }
+        }
+
+        /**
+         * Verifica si un sapo en (x, y) de 'tamano' colisiona con el 'prohibidoRect'.
+         * @param {number} x 
+         * @param {number} y 
+         * @param {number} tamano 
+         * @param {Object} prohibidoRect 
+         * @returns {boolean} True si hay colisión.
+         */
+        function verificarColision(x, y, tamano, prohibidoRect) {
+            // Rectángulo del sapo candidato
+            const sapoRect = {
+                left: x,
+                top: y,
+                right: x + tamano,
+                bottom: y + tamano
+            };
+
+            // Verificar superposición de rectángulos
+            const colisionHorizontal = sapoRect.left < prohibidoRect.right && sapoRect.right > prohibidoRect.left;
+            const colisionVertical = sapoRect.top < prohibidoRect.bottom && sapoRect.bottom > prohibidoRect.top;
+
+            return colisionHorizontal && colisionVertical;
+        }
+
+        /**
+         * Genera sapos en posiciones aleatorias sin superposición (Modo Difícil).
+         */
+        function generarModoDificil(cantidad, tamano, ancho, alto, prohibidoRect) {
+            // Array para guardar los rectángulos de los sapos ya colocados
+            const saposExistentes = [];
+            
+            // Margen para que no se toquen visualmente
+            const margenEntreSapos = 10; 
+
+            let saposColocados = 0;
+
+            for (let i = 0; i < cantidad; i++) {
+                let x, y, intentos = 0, valido = false;
+                
+                // Máximo de intentos AUMENTADO para colocación de alta densidad
+                const maxIntentos = 50000; 
+
+                while (!valido && intentos < maxIntentos) {
+                    // Generar coordenadas aleatorias dentro de los límites del lienzo
+                    x = Math.random() * (ancho - tamano);
+                    y = Math.random() * (alto - tamano);
+                    
+                    // 1. Check: Colisión con Tablero Blanco
+                    const chocaTablero = verificarColision(x, y, tamano, prohibidoRect);
+
+                    // 2. Check: Colisión con otros sapos (NO SUPERPOSICIÓN + MARGEN)
+                    let chocaOtrosSapos = false;
+                    
+                    if (!chocaTablero) {
+                        // El nuevo rectángulo incluye el margen de seguridad de 10px
+                        const nuevoRect = {
+                            left: x - margenEntreSapos,
+                            right: x + tamano + margenEntreSapos,
+                            top: y - margenEntreSapos,
+                            bottom: y + tamano + margenEntreSapos
+                        };
+
+                        for (const s of saposExistentes) {
+                            // Detección de colisión (Superposición de rectángulos)
+                            if (nuevoRect.left < s.right && nuevoRect.right > s.left &&
+                                nuevoRect.top < s.bottom && nuevoRect.bottom > s.top) {
+                                chocaOtrosSapos = true;
+                                break; 
+                            }
+                        }
+                    }
+
+                    if (!chocaTablero && !chocaOtrosSapos) {
+                        valido = true;
+                        // Añadir el rectángulo del sapo colocado (sin el margen de 10px)
+                        saposExistentes.push({
+                            left: x,
+                            right: x + tamano,
+                            top: y,
+                            bottom: y + tamano
+                        });
+                    }
+                    intentos++;
+                }
+
+                if (valido) {
+                    // Solo si es válido, creamos el elemento
+                    crearElementoSapo(x, y, tamano);
+                    saposColocados++;
+                } else {
+                    // Si falla, paramos el bucle para evitar saturación de consola
+                    console.warn(`Advertencia: Falló la colocación del sapo ${i+1} en modo difícil. Se colocaron ${saposColocados} de ${cantidad}. (Densidad demasiado alta o espacio insuficiente)`);
+                    break; 
+                }
+            }
+        }
+
+        /**
+         * Genera sapos en una cuadrícula de 10xN desde abajo hacia arriba (Modo Fácil).
+         */
+        function generarModoFacil(cantidad, tamano, ancho, alto, prohibidoRect) {
+            const columnas = 10;
+            const margenLateral = 20;
+            const margenVertical = 20;
+            const gap = 5; // Espacio entre sapos
+            
+            const espaciadoX = tamano + gap; 
+            const espaciadoY = tamano + gap;
+            
+            let fila = 0;
+            let col = 0;
+
+            const startX = margenLateral; // Margen izquierdo
+            
+            // Límite superior del tablero blanco (posición Y donde empieza la zona prohibida)
+            const yLimiteTablero = prohibidoRect.top; 
+            const anchoMaximo = ancho - margenLateral; // Límite derecho normal (con margen)
+
+            for (let i = 0; i < cantidad; i++) {
+                
+                // 1. Posición base (antes de checks)
+                let y = alto - margenVertical - tamano - (fila * espaciadoY);
+                let x = startX + (col * espaciadoX);
+                
+                // 2. Check de desbordamiento vertical (se sale por arriba)
+                if (y < margenVertical) {
+                    break; 
+                }
+                
+                // 3. Determinar el ancho utilizable (evitar tablero)
+                let anchoUsable;
+                if (y + tamano >= yLimiteTablero) {
+                    // Fila restringida por la pizarra blanca
+                    anchoUsable = prohibidoRect.left - gap; 
+                } else {
+                    // Fila sin restricciones de la pizarra blanca (ancho completo)
+                    anchoUsable = anchoMaximo; 
+                }
+
+                // 4. Check de salto de fila forzado (colisión con el tablero)
+                if (x + tamano > anchoUsable) {
+                    // La posición actual (x) es inviable. Salta a la siguiente fila 
+                    // y reintenta colocar el sapo actual (i) allí.
+                    col = 0;
+                    fila++;
+                    i--; // Vuelve a intentar el mismo sapo en la nueva fila
+                    continue; 
+                }
+
+                // 5. Colocación final
+                // No necesitamos rotación en modo fácil
+                crearElementoSapo(x, y, tamano, false);
+                
+                // 6. Mover a la siguiente posición
+                col++;
+                
+                // 7. Check de salto de fila natural (10 columnas alcanzadas)
+                if (col >= columnas) {
+                    col = 0;
+                    fila++;
+                }
+            }
+        }
+
+        function crearElementoSapo(x, y, tamano, rotar = true) {
+            const div = document.createElement('div');
+            div.classList.add('sapo');
+            div.innerHTML = svgSapo;
+            div.style.width = `${tamano}px`;
+            div.style.height = `${tamano}px`;
+            div.style.left = `${x}px`;
+            div.style.top = `${y}px`;
+
+            if (rotar) {
+                // Rotación aleatoria para el modo difícil
+                const rotacion = Math.random() * 30 - 15;
+                div.style.transform = `rotate(${rotacion}deg)`;
+            }
+
+            zonaSapos.appendChild(div);
+        }
+        
+        // Demo inicial: Intentar el caso más difícil (85)
+        setTimeout(() => {
+            inputNumero.value = 85; 
+            selectorDificultad.value = 'dificil';
+            generarSapos();
+            document.querySelector('.grosor-button[data-size="mediano"]').click();
+        }, 500);
+
+    </script>
+</body>
+</html>
